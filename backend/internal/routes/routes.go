@@ -156,6 +156,12 @@ func New(db *pgxpool.Pool, jwtSecret string) http.Handler {
 			handlers.GetUnreadNotificationCount(db),
 		),
 	)
+	mux.Handle(
+		"PATCH /api/v1/notifications/read-all",
+		middleware.RequireAuth(jwtSecret)(
+			handlers.MarkAllNotificationsRead(db),
+		),
+	)
 
 	mux.Handle(
 		"PATCH /api/v1/notifications/{id}/read",

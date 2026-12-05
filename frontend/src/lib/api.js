@@ -185,6 +185,11 @@ unlikePost: (postId) =>
       method: "PATCH",
       auth: true,
     }),
+    markAllNotificationsRead: () =>
+    request("/notifications/read-all", {
+        method: "PATCH",
+        auth: true,
+    }),
 
  
 };

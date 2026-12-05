@@ -17,7 +17,7 @@ export default function Notifications() {
             setLoading(true);
             setError("");
 
-            const data = await api.getMyNotifications();
+                      const data = await api.getMyNotifications();
             setNotifications(data.notifications || []);
         } catch (err) {
             setError(err.message || "Could not load notifications.");
@@ -83,11 +83,14 @@ export default function Notifications() {
             {open && (
                 <div className="notification-dropdown">
                     <div className="notification-header">
-                        <h3>Notifications</h3>
+    <h3>Notifications</h3>
 
-                       
-                    </div>
-
+    {notifications.some((item) => !item.is_read) && (
+        <button onClick={handleMarkAllRead}>
+            Mark all as read
+        </button>
+    )}
+</div>
                     {error && (
                         <p className="notification-error">{error}</p>
                     )}
