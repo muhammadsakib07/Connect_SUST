@@ -1,17 +1,17 @@
 package handlers
 
 import (
-    "net/http"
+	"net/http"
 
-    "project250/backend/internal/middleware"
+	"project250/backend/internal/middleware"
 )
 
 func AdminCheck(w http.ResponseWriter, r *http.Request) {
-    user, _ := middleware.UserFromContext(r.Context())
+	user, _ := middleware.UserFromContext(r.Context())
 
-    writeJSON(w, http.StatusOK, map[string]interface{}{
-        "message": "Welcome to the ConnectSUST admin area",
-        "user_id": user.ID,
-        "role":    user.Role,
-    })
+	writeJSON(w, http.StatusOK, map[string]interface{}{
+		"message": "Welcome to the ConnectSUST admin area",
+		"user_id": user.ID,
+		"role":    user.Role,
+	})
 }

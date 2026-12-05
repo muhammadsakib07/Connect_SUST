@@ -1,4 +1,3 @@
-
 package handlers
 
 import (
@@ -42,7 +41,7 @@ func GetLikes(db *pgxpool.Pool) http.HandlerFunc {
 		}
 
 		writeJSON(w, http.StatusOK, map[string]interface{}{
-			"post_id":    postID,
+			"post_id":     postID,
 			"likes_count": count,
 		})
 	}
