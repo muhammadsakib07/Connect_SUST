@@ -1,6 +1,7 @@
 package handlers
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"regexp"
@@ -10,13 +11,13 @@ import (
 
 	"project250/backend/internal/middleware"
 
-	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/jackc/pgx/v5"
 )
 
 var phonePattern = regexp.MustCompile(`^(?:\+?88)?01[3-9][0-9]{8}$`)
 
 type createPostRequest struct {
-	CategoryID   int64    `json:"category_id"`
+	CategoryID   *int64   `json:"category_id"`
 	PostType     string   `json:"post_type"`
 	Title        string   `json:"title"`
 	Content      string   `json:"content"`
@@ -25,7 +26,11 @@ type createPostRequest struct {
 	ContactPhone string   `json:"contact_phone"`
 }
 
-func CreatePost(db *pgxpool.Pool) http.HandlerFunc {
+type postCreator interface {
+	QueryRow(context.Context, string, ...any) pgx.Row
+}
+
+func CreatePost(db postCreator) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		user, ok := middleware.UserFromContext(r.Context())
 		if !ok {
@@ -56,8 +61,8 @@ func CreatePost(db *pgxpool.Pool) http.HandlerFunc {
 		req.Location = strings.TrimSpace(req.Location)
 		req.ContactPhone = strings.TrimSpace(req.ContactPhone)
 
-		if req.CategoryID <= 0 {
-			writeError(w, http.StatusBadRequest, "Valid category_id is required")
+		if req.CategoryID != nil && *req.CategoryID <= 0 {
+			writeError(w, http.StatusBadRequest, "category_id must be greater than zero")
 			return
 		}
 
@@ -119,7 +124,7 @@ func CreatePost(db *pgxpool.Pool) http.HandlerFunc {
 		).Scan(&postID, &createdAt)
 
 		if err != nil {
-			writeError(w, http.StatusBadRequest, "Could not create post. Check the category ID and post data.")
+			writeError(w, http.StatusInternalServerError, "Could not create post")
 			return
 		}
 

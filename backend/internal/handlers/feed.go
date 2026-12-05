@@ -64,7 +64,7 @@ func GetFeed(db *pgxpool.Pool) http.HandlerFunc {
 				COALESCE(p.contact_phone, ''),
 				p.status,
 				p.created_at::text,
-				c.name,
+				COALESCE(c.name, ''),
 				u.id,
 				u.full_name,
 				u.username,
