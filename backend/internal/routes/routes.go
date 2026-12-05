@@ -169,7 +169,7 @@ func New(db *pgxpool.Pool, jwtSecret string) http.Handler {
 			handlers.MarkNotificationRead(db),
 		),
 	)
-		return cors(limitBody(mux))	
+	return cors(limitBody(mux))
 }
 
 func limitBody(next http.Handler) http.Handler {

@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
+	"unicode/utf8"
 
 	"project250/backend/internal/middleware"
 
@@ -57,12 +58,12 @@ func CreatePost(db *pgxpool.Pool) http.HandlerFunc {
 			return
 		}
 
-		if req.Title == "" || len(req.Title) > 200 {
+		if req.Title == "" || utf8.RuneCountInString(req.Title) > 200 {
 			writeError(w, http.StatusBadRequest, "Title must be between 1 and 200 characters")
 			return
 		}
 
-		if req.Content == "" || len(req.Content) > 10000 {
+		if req.Content == "" || utf8.RuneCountInString(req.Content) > 10000 {
 			writeError(w, http.StatusBadRequest, "Content must be between 1 and 10000 characters")
 			return
 		}

@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
+	"unicode/utf8"
 
 	"project250/backend/internal/middleware"
 
@@ -99,12 +100,12 @@ func UpdateProfile(db *pgxpool.Pool) http.HandlerFunc {
 		req.Bio = strings.TrimSpace(req.Bio)
 		req.AvatarURL = strings.TrimSpace(req.AvatarURL)
 
-		if len(req.FullName) < 2 || len(req.FullName) > 100 {
+		if utf8.RuneCountInString(req.FullName) < 2 || utf8.RuneCountInString(req.FullName) > 100 {
 			writeError(w, http.StatusBadRequest, "Full name must be 2-100 characters")
 			return
 		}
 
-		if len(req.Bio) > 500 {
+		if utf8.RuneCountInString(req.Bio) > 500 {
 			writeError(w, http.StatusBadRequest, "Bio cannot exceed 500 characters")
 			return
 		}

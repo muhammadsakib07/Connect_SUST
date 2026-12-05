@@ -10,6 +10,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/golang-jwt/jwt/v5"
 	"github.com/jackc/pgx/v5"
@@ -162,7 +163,7 @@ func Register(db *pgxpool.Pool) http.HandlerFunc {
 		req.Username = strings.ToLower(strings.TrimSpace(req.Username))
 		req.Email = strings.ToLower(strings.TrimSpace(req.Email))
 
-		if len(req.FullName) < 2 || len(req.FullName) > 100 {
+		if utf8.RuneCountInString(req.FullName) < 2 || utf8.RuneCountInString(req.FullName) > 100 {
 			writeError(w, http.StatusBadRequest, "Full name must be between 2 and 100 characters")
 			return
 		}

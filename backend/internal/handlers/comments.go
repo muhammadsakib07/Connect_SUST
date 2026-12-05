@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
+	"unicode/utf8"
 
 	"project250/backend/internal/middleware"
 
@@ -117,7 +118,7 @@ func CreateComment(db *pgxpool.Pool) http.HandlerFunc {
 
 		input.Content = strings.TrimSpace(input.Content)
 
-		if len(input.Content) == 0 || len(input.Content) > 1000 {
+		if utf8.RuneCountInString(input.Content) == 0 || utf8.RuneCountInString(input.Content) > 1000 {
 			writeError(w, http.StatusBadRequest, "Comment must be between 1 and 1000 characters")
 			return
 		}
