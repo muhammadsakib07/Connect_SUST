@@ -15,6 +15,7 @@ import (
 
 var phonePattern = regexp.MustCompile(`^(?:\+?88)?01[3-9][0-9]{8}$`)
 
+
 type createPostRequest struct {
 	CategoryID   int64    `json:"category_id"`
 	PostType     string   `json:"post_type"`
@@ -87,6 +88,13 @@ func CreatePost(db *pgxpool.Pool) http.HandlerFunc {
 
 		if req.Price != nil && *req.Price < 0 {
 			writeError(w, http.StatusBadRequest, "Price cannot be negative")
+			return
+		}
+
+		req.ContactPhone = strings.NewReplacer(" ", "", "-", "").Replace(req.ContactPhone)
+
+		if req.ContactPhone != "" && !phonePattern.MatchString(req.ContactPhone) {
+			writeError(w, http.StatusBadRequest, "Enter a valid Bangladeshi mobile number, for example 01XXXXXXXXX")
 			return
 		}
 
