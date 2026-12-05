@@ -2,6 +2,8 @@ package routes
 
 import (
 	"net/http"
+	"os"
+	"strings"
 
 	"project250/backend/internal/handlers"
 	"project250/backend/internal/middleware"
@@ -180,11 +182,13 @@ func limitBody(next http.Handler) http.Handler {
 }
 
 func cors(next http.Handler) http.Handler {
+	allowed := allowedOrigins()
+
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 
 		origin := r.Header.Get("Origin")
 
-		if origin == "http://localhost:5173" {
+		if allowed[origin] {
 			w.Header().Set("Access-Control-Allow-Origin", origin)
 			w.Header().Set("Vary", "Origin")
 			w.Header().Set("Access-Control-Allow-Methods", "GET, POST, PUT, PATCH, DELETE, OPTIONS")
@@ -198,4 +202,22 @@ func cors(next http.Handler) http.Handler {
 
 		next.ServeHTTP(w, r)
 	})
+}
+
+// allowedOrigins reads CORS_ORIGIN (comma-separated). Without it, the two
+// local Vite dev ports are allowed.
+func allowedOrigins() map[string]bool {
+	list := os.Getenv("CORS_ORIGIN")
+	if list == "" {
+		list = "http://localhost:5173,http://localhost:5174"
+	}
+
+	allowed := make(map[string]bool)
+	for _, origin := range strings.Split(list, ",") {
+		if origin = strings.TrimSpace(origin); origin != "" {
+			allowed[origin] = true
+		}
+	}
+
+	return allowed
 }
