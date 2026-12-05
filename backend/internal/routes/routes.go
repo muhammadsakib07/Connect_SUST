@@ -4,6 +4,7 @@ import (
 	"net/http"
 	"os"
 	"strings"
+	"time"
 
 	"project250/backend/internal/handlers"
 	"project250/backend/internal/middleware"
@@ -14,10 +15,13 @@ import (
 func New(db *pgxpool.Pool, jwtSecret string) http.Handler {
 	mux := http.NewServeMux()
 
+	// 10 attempts per minute per IP, shared by login and register.
+	authLimit := middleware.NewRateLimiter(10, time.Minute).Limit
+
 	// Public routes
 	mux.HandleFunc("GET /api/v1/health", handlers.Health(db))
-	mux.HandleFunc("POST /api/v1/auth/register", handlers.Register(db))
-	mux.HandleFunc("POST /api/v1/auth/login", handlers.Login(db, jwtSecret))
+	mux.Handle("POST /api/v1/auth/register", authLimit(handlers.Register(db)))
+	mux.Handle("POST /api/v1/auth/login", authLimit(handlers.Login(db, jwtSecret)))
 
 	// Protected routes
 
@@ -171,7 +175,7 @@ func New(db *pgxpool.Pool, jwtSecret string) http.Handler {
 			handlers.MarkNotificationRead(db),
 		),
 	)
-	return cors(limitBody(mux))
+	return middleware.Logger(cors(limitBody(mux)))
 }
 
 func limitBody(next http.Handler) http.Handler {
