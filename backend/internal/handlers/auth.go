@@ -1,6 +1,4 @@
-
 package handlers
-
 
 import (
 	"encoding/json"
@@ -9,117 +7,118 @@ import (
 	"net/http"
 	"net/mail"
 	"regexp"
+	"strconv"
 	"strings"
 	"time"
-	"strconv"
+	"unicode/utf8"
 
+	"github.com/golang-jwt/jwt/v5"
 	"github.com/jackc/pgx/v5"
-    "github.com/golang-jwt/jwt/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"golang.org/x/crypto/bcrypt"
 )
 
 type loginRequest struct {
-    Identifier string `json:"identifier"`
-    Password   string `json:"password"`
+	Identifier string `json:"identifier"`
+	Password   string `json:"password"`
 }
 
 type loginClaims struct {
-    Username string `json:"username"`
-    Role     string `json:"role"`
-    jwt.RegisteredClaims
+	Username string `json:"username"`
+	Role     string `json:"role"`
+	jwt.RegisteredClaims
 }
 
 func Login(db *pgxpool.Pool, jwtSecret string) http.HandlerFunc {
-    return func(w http.ResponseWriter, r *http.Request) {
-        var req loginRequest
+	return func(w http.ResponseWriter, r *http.Request) {
+		var req loginRequest
 
-        decoder := json.NewDecoder(r.Body)
-        decoder.DisallowUnknownFields()
+		decoder := json.NewDecoder(r.Body)
+		decoder.DisallowUnknownFields()
 
-        if err := decoder.Decode(&req); err != nil {
-            writeError(w, http.StatusBadRequest, "Invalid request")
-            return
-        }
+		if err := decoder.Decode(&req); err != nil {
+			writeError(w, http.StatusBadRequest, "Invalid request")
+			return
+		}
 
-        req.Identifier = strings.ToLower(strings.TrimSpace(req.Identifier))
+		req.Identifier = strings.ToLower(strings.TrimSpace(req.Identifier))
 
-        if req.Identifier == "" || req.Password == "" {
-            writeError(w, http.StatusBadRequest, "Username/email and password are required")
-            return
-        }
+		if req.Identifier == "" || req.Password == "" {
+			writeError(w, http.StatusBadRequest, "Username/email and password are required")
+			return
+		}
 
-        var (
-            id           int64
-            username     string
-            passwordHash string
-            role         string
-        )
+		var (
+			id           int64
+			username     string
+			passwordHash string
+			role         string
+		)
 
-        err := db.QueryRow(r.Context(), `
+		err := db.QueryRow(r.Context(), `
             SELECT id, username, password_hash, role
             FROM users
             WHERE username = $1 OR email = $1
         `, req.Identifier).Scan(
-            &id, &username, &passwordHash, &role,
-        )
+			&id, &username, &passwordHash, &role,
+		)
 
-        if err != nil {
-            if errors.Is(err, pgx.ErrNoRows) {
-                writeError(w, http.StatusUnauthorized, "Invalid credentials")
-                return
-            }
+		if err != nil {
+			if errors.Is(err, pgx.ErrNoRows) {
+				writeError(w, http.StatusUnauthorized, "Invalid credentials")
+				return
+			}
 
-            writeError(w, http.StatusInternalServerError, "Login failed")
-            return
-        }
+			writeError(w, http.StatusInternalServerError, "Login failed")
+			return
+		}
 
-        if err := bcrypt.CompareHashAndPassword(
-            []byte(passwordHash),
-            []byte(req.Password),
-        ); err != nil {
-            writeError(w, http.StatusUnauthorized, "Invalid credentials")
-            return
-        }
+		if err := bcrypt.CompareHashAndPassword(
+			[]byte(passwordHash),
+			[]byte(req.Password),
+		); err != nil {
+			writeError(w, http.StatusUnauthorized, "Invalid credentials")
+			return
+		}
 
-        if len(jwtSecret) < 32 {
-            writeError(w, http.StatusInternalServerError, "Authentication is not configured")
-            return
-        }
+		if len(jwtSecret) < 32 {
+			writeError(w, http.StatusInternalServerError, "Authentication is not configured")
+			return
+		}
 
-        now := time.Now()
+		now := time.Now()
 
-        claims := loginClaims{
-            Username: username,
-            Role:     role,
-            RegisteredClaims: jwt.RegisteredClaims{
-                Subject:   strconv.FormatInt(id, 10),
-                Issuer:    "ConnectSUST",
-                IssuedAt:  jwt.NewNumericDate(now),
-                ExpiresAt: jwt.NewNumericDate(now.Add(24 * time.Hour)),
-            },
-        }
+		claims := loginClaims{
+			Username: username,
+			Role:     role,
+			RegisteredClaims: jwt.RegisteredClaims{
+				Subject:   strconv.FormatInt(id, 10),
+				Issuer:    "ConnectSUST",
+				IssuedAt:  jwt.NewNumericDate(now),
+				ExpiresAt: jwt.NewNumericDate(now.Add(24 * time.Hour)),
+			},
+		}
 
-        token := jwt.NewWithClaims(jwt.SigningMethodHS256, claims)
+		token := jwt.NewWithClaims(jwt.SigningMethodHS256, claims)
 
-        tokenString, err := token.SignedString([]byte(jwtSecret))
-        if err != nil {
-            writeError(w, http.StatusInternalServerError, "Could not generate token")
-            return
-        }
+		tokenString, err := token.SignedString([]byte(jwtSecret))
+		if err != nil {
+			writeError(w, http.StatusInternalServerError, "Could not generate token")
+			return
+		}
 
-        writeJSON(w, http.StatusOK, map[string]interface{}{
-            "access_token": tokenString,
-            "token_type":   "Bearer",
-            "expires_in":   86400,
-            "user": map[string]interface{}{
-                "id":       id,
-                "username": username,
-                "role":     role,
-            },
-        })
-    }
+		writeJSON(w, http.StatusOK, map[string]interface{}{
+			"access_token": tokenString,
+			"token_type":   "Bearer",
+			"expires_in":   86400,
+			"user": map[string]interface{}{
+				"id":       id,
+				"username": username,
+				"role":     role,
+			},
+		})
+	}
 }
 
 type registerRequest struct {
@@ -164,7 +163,7 @@ func Register(db *pgxpool.Pool) http.HandlerFunc {
 		req.Username = strings.ToLower(strings.TrimSpace(req.Username))
 		req.Email = strings.ToLower(strings.TrimSpace(req.Email))
 
-		if len(req.FullName) < 2 || len(req.FullName) > 100 {
+		if utf8.RuneCountInString(req.FullName) < 2 || utf8.RuneCountInString(req.FullName) > 100 {
 			writeError(w, http.StatusBadRequest, "Full name must be between 2 and 100 characters")
 			return
 		}

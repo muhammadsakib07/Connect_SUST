@@ -14,6 +14,10 @@ import (
 func main() {
 	cfg := config.Load()
 
+	if len(cfg.JWTSecret) < 32 {
+		log.Fatal("JWT_SECRET must be at least 32 characters")
+	}
+
 	db, err := database.Connect(cfg.DatabaseURL)
 	if err != nil {
 		log.Fatalf("Could not connect to PostgreSQL: %v", err)

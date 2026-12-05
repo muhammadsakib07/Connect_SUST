@@ -3,13 +3,17 @@ package handlers
 import (
 	"encoding/json"
 	"net/http"
+	"regexp"
 	"strconv"
 	"strings"
+	"unicode/utf8"
 
 	"project250/backend/internal/middleware"
 
 	"github.com/jackc/pgx/v5/pgxpool"
 )
+
+var phonePattern = regexp.MustCompile(`^(?:\+?88)?01[3-9][0-9]{8}$`)
 
 type createPostRequest struct {
 	CategoryID   int64    `json:"category_id"`
@@ -57,12 +61,12 @@ func CreatePost(db *pgxpool.Pool) http.HandlerFunc {
 			return
 		}
 
-		if req.Title == "" || len(req.Title) > 200 {
+		if req.Title == "" || utf8.RuneCountInString(req.Title) > 200 {
 			writeError(w, http.StatusBadRequest, "Title must be between 1 and 200 characters")
 			return
 		}
 
-		if req.Content == "" || len(req.Content) > 10000 {
+		if req.Content == "" || utf8.RuneCountInString(req.Content) > 10000 {
 			writeError(w, http.StatusBadRequest, "Content must be between 1 and 10000 characters")
 			return
 		}
@@ -83,6 +87,13 @@ func CreatePost(db *pgxpool.Pool) http.HandlerFunc {
 
 		if req.Price != nil && *req.Price < 0 {
 			writeError(w, http.StatusBadRequest, "Price cannot be negative")
+			return
+		}
+
+		req.ContactPhone = strings.NewReplacer(" ", "", "-", "").Replace(req.ContactPhone)
+
+		if req.ContactPhone != "" && !phonePattern.MatchString(req.ContactPhone) {
+			writeError(w, http.StatusBadRequest, "Enter a valid Bangladeshi mobile number, for example 01XXXXXXXXX")
 			return
 		}
 

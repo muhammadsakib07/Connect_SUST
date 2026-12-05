@@ -189,3 +189,41 @@ func MarkNotificationRead(db *pgxpool.Pool) http.HandlerFunc {
 		})
 	}
 }
+
+// PATCH /api/v1/notifications/read-all
+func MarkAllNotificationsRead(db *pgxpool.Pool) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		user, ok := middleware.UserFromContext(r.Context())
+		if !ok {
+			writeError(w, http.StatusUnauthorized, "Unauthorized")
+			return
+		}
+
+		userID, err := strconv.ParseInt(user.ID, 10, 64)
+		if err != nil {
+			writeError(w, http.StatusUnauthorized, "Invalid user ID")
+			return
+		}
+
+		result, err := db.Exec(r.Context(), `
+            UPDATE notifications
+            SET is_read = TRUE
+            WHERE recipient_id = $1
+              AND is_read = FALSE
+        `, userID)
+
+		if err != nil {
+			writeError(
+				w,
+				http.StatusInternalServerError,
+				"Could not mark notifications as read",
+			)
+			return
+		}
+
+		writeJSON(w, http.StatusOK, map[string]interface{}{
+			"message":       "All notifications marked as read",
+			"updated_count": result.RowsAffected(),
+		})
+	}
+}

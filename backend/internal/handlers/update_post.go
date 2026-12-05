@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
+	"unicode/utf8"
 
 	"project250/backend/internal/middleware"
 
@@ -38,7 +39,7 @@ func UpdatePost(db *pgxpool.Pool) http.HandlerFunc {
 		input.Title = strings.TrimSpace(input.Title)
 		input.Content = strings.TrimSpace(input.Content)
 
-		if len(input.Title) < 3 || len(input.Title) > 200 {
+		if utf8.RuneCountInString(input.Title) < 3 || utf8.RuneCountInString(input.Title) > 200 {
 			writeError(w, http.StatusBadRequest, "Title must be between 3 and 200 characters")
 			return
 		}
