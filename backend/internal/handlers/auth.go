@@ -136,10 +136,6 @@ type registerResponse struct {
 	CreatedAt time.Time `json:"created_at"`
 }
 
-type errorResponse struct {
-	Error string `json:"error"`
-}
-
 func Register(db *pgxpool.Pool) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		r.Body = http.MaxBytesReader(w, r.Body, 1<<20)
@@ -234,14 +230,4 @@ func Register(db *pgxpool.Pool) http.HandlerFunc {
 
 		writeJSON(w, http.StatusCreated, user)
 	}
-}
-
-func writeJSON(w http.ResponseWriter, status int, data any) {
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(status)
-	_ = json.NewEncoder(w).Encode(data)
-}
-
-func writeError(w http.ResponseWriter, status int, message string) {
-	writeJSON(w, status, errorResponse{Error: message})
 }

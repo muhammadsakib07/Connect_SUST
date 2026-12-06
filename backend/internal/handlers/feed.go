@@ -2,7 +2,6 @@ package handlers
 
 import (
 	"net/http"
-	"strconv"
 
 	"github.com/jackc/pgx/v5/pgxpool"
 )
@@ -30,26 +29,10 @@ type feedPost struct {
 
 func GetFeed(db *pgxpool.Pool) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		// Default pagination
-		limit := 20
-		offset := 0
-
-		if value := r.URL.Query().Get("limit"); value != "" {
-			n, err := strconv.Atoi(value)
-			if err != nil || n < 1 || n > 50 {
-				writeError(w, http.StatusBadRequest, "Limit must be between 1 and 50")
-				return
-			}
-			limit = n
-		}
-
-		if value := r.URL.Query().Get("offset"); value != "" {
-			n, err := strconv.Atoi(value)
-			if err != nil || n < 0 {
-				writeError(w, http.StatusBadRequest, "Offset must be zero or greater")
-				return
-			}
-			offset = n
+		limit, offset, err := parsePagination(r)
+		if err != nil {
+			writeError(w, http.StatusBadRequest, err.Error())
+			return
 		}
 
 		rows, err := db.Query(r.Context(), `
@@ -75,7 +58,7 @@ func GetFeed(db *pgxpool.Pool) http.HandlerFunc {
 			WHERE p.status = 'active'
 			ORDER BY p.created_at DESC, p.id DESC
 			LIMIT $1 OFFSET $2
-		`, limit, offset)
+		`, limit+1, offset)
 
 		if err != nil {
 			writeError(w, http.StatusInternalServerError, "Could not retrieve feed")
@@ -118,10 +101,13 @@ func GetFeed(db *pgxpool.Pool) http.HandlerFunc {
 			return
 		}
 
+		posts, hasMore := trimPage(posts, limit)
+
 		writeJSON(w, http.StatusOK, map[string]interface{}{
-			"posts":  posts,
-			"limit":  limit,
-			"offset": offset,
+			"posts":    posts,
+			"limit":    limit,
+			"offset":   offset,
+			"has_more": hasMore,
 		})
 	}
 }

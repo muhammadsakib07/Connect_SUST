@@ -2,7 +2,6 @@ package handlers
 
 import (
 	"net/http"
-	"strconv"
 	"strings"
 
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -26,25 +25,10 @@ func FilterPosts(db *pgxpool.Pool) http.HandlerFunc {
 			return
 		}
 
-		limit := 20
-		offset := 0
-
-		if value := r.URL.Query().Get("limit"); value != "" {
-			parsed, err := strconv.Atoi(value)
-			if err != nil || parsed < 1 || parsed > 50 {
-				writeError(w, http.StatusBadRequest, "Limit must be between 1 and 50")
-				return
-			}
-			limit = parsed
-		}
-
-		if value := r.URL.Query().Get("offset"); value != "" {
-			parsed, err := strconv.Atoi(value)
-			if err != nil || parsed < 0 {
-				writeError(w, http.StatusBadRequest, "Offset must be zero or greater")
-				return
-			}
-			offset = parsed
+		limit, offset, err := parsePagination(r)
+		if err != nil {
+			writeError(w, http.StatusBadRequest, err.Error())
+			return
 		}
 
 		rows, err := db.Query(r.Context(), `
