@@ -39,21 +39,14 @@
   white-space: nowrap;
 }
 
-.landing-brand > span:last-child > span {
-  color: var(--color-primary);
-}
-
-.landing-brand-mark {
-  display: grid;
+.landing-brand-logo {
+  display: block;
   flex: 0 0 auto;
-  place-items: center;
-  border-radius: 11px;
-  background: var(--color-primary);
-  color: #ffffff;
-  font-weight: 800;
   width: 36px;
   height: 36px;
-  font-size: 19px;
+  border-radius: 50%;
+  background-color: #ffffff;
+  object-fit: cover;
 }
 
 .landing-nav,
@@ -444,17 +437,9 @@
   font-size: 16px;
 }
 
-.landing-footer .landing-brand-mark {
+.landing-footer .landing-brand-logo {
   width: 31px;
   height: 31px;
-  border-radius: 9px;
-  font-size: 16px;
-}
-
-.landing-footer p {
-  margin: 0;
-  color: #788a8f;
-  font-size: 11px;
 }
 
 @media (max-width: 940px) {
@@ -483,10 +468,9 @@
     font-size: 17px;
   }
 
-  .landing-brand-mark {
+  .landing-brand-logo {
     width: 33px;
     height: 33px;
-    border-radius: 10px;
   }
 
   .landing-nav {

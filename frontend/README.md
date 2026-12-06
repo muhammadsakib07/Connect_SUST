@@ -26,15 +26,26 @@ ConnectSUST is a student community platform for Shahjalal University of Science 
    ```sh
    psql "$DATABASE_URL" -f backend/migrations/001_initial_schema.sql
    psql "$DATABASE_URL" -f backend/migrations/002_notifications.sql
+   psql "$DATABASE_URL" -f backend/migrations/003_email_verification.sql
+   psql "$DATABASE_URL" -f backend/migrations/004_chat.sql
+   psql "$DATABASE_URL" -f backend/migrations/005_chat_ws_tickets.sql
    ```
 
-4. Install the frontend dependencies from the lockfile:
+   For an existing database, apply only migrations that have not already run. Migration 003 marks pre-OTP accounts unverified; users recover access through the existing-account option with their current username and password, then verify an accessible `@student.sust.edu` mailbox. No accounts are silently marked verified.
+
+   Migrations 004 and 005 add student-to-student conversations, message history and read markers, plus short-lived one-use WebSocket tickets for live chat.
+
+4. Configure backend SMTP delivery by adding `SMTP_HOST`, `SMTP_PORT`, `SMTP_USERNAME`, `SMTP_PASSWORD`, and `SMTP_FROM` to `backend/.env`. Use a provider that supports STARTTLS; registration and verification email delivery are unavailable until these values are configured.
+
+5. To enable post photo uploads, configure `CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_API_KEY`, and `CLOUDINARY_API_SECRET` in `backend/.env`. These are optional for text-only posts and must be kept server-side. Configure all three together; image uploads allow up to five JPEG, PNG, or WebP files (5 MiB each).
+
+6. Install the frontend dependencies from the lockfile:
 
    ```sh
    npm --prefix frontend ci
    ```
 
-5. From the project root, start the API and Vite development server together:
+7. From the project root, start the API and Vite development server together:
 
    ```sh
    ./dev.sh

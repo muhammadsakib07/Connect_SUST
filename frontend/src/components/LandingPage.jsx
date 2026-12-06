@@ -61,36 +61,42 @@ const iconShapes = {
 const categories = [
   {
     id: "1",
+    slug: "general",
     icon: "general",
     title: "General",
     description: "Share questions, updates, and useful information with campus.",
   },
   {
     id: "3",
+    slug: "marketplace",
     icon: "marketplace",
     title: "Marketplace",
     description: "Browse and share useful items with the SUST community.",
   },
   {
     id: "2",
+    slug: "lost-found",
     icon: "lost",
     title: "Lost & Found",
     description: "Post about lost belongings or help return items to students.",
   },
   {
     id: "4",
+    slug: "to-let",
     icon: "housing",
     title: "To-Let",
     description: "Find housing posts and share accommodation information.",
   },
   {
     id: "6",
+    slug: "services",
     icon: "services",
     title: "Services",
     description: "Discover or share services with students around SUST.",
   },
   {
     id: "5",
+    slug: "give-away",
     icon: "giveaway",
     title: "Give Away",
     description: "Offer useful items to classmates in the community.",
@@ -166,11 +172,9 @@ export default function LandingPage({
       </figure>
 
       <header className="landing-header">
-        <a className="landing-brand" href="#landing-top" aria-label="ConnectSUST home">
-          <span className="landing-brand-mark">C</span>
-          <span>
-            Connect<span>SUST</span>
-          </span>
+        <a className="landing-brand" href="#landing-top" aria-label="Connect SUST home">
+          <img className="landing-brand-logo" src="/images/logo.png" alt="" />
+          <span>Connect SUST</span>
         </a>
         <nav className="landing-nav" aria-label="Main navigation">
           <a href="#how-it-works">How it works</a>
@@ -199,7 +203,7 @@ export default function LandingPage({
               <span> connected.</span>
             </h1>
             <p>
-              ConnectSUST brings campus updates, useful items, lost and found,
+              Connect SUST brings campus updates, useful items, lost and found,
               and student conversations together in one place.
             </p>
             <div className="landing-hero-actions">
@@ -257,7 +261,7 @@ export default function LandingPage({
                 </div>
                 <button
                   type="button"
-                  onClick={() => onExplore(category.id, category.title)}
+                  onClick={() => onExplore(category.id, category.title, category.slug)}
                   aria-label={`Explore ${category.title} posts`}
                 >
                   <span>Explore</span>
@@ -302,13 +306,10 @@ export default function LandingPage({
       </main>
 
       <footer className="landing-footer">
-        <a className="landing-brand" href="#landing-top" aria-label="ConnectSUST home">
-          <span className="landing-brand-mark">C</span>
-          <span>
-            Connect<span>SUST</span>
-          </span>
+        <a className="landing-brand" href="#landing-top" aria-label="Connect SUST home">
+          <img className="landing-brand-logo" src="/images/logo.png" alt="" />
+          <span>Connect SUST</span>
         </a>
-        <p>Built for the SUST community.</p>
       </footer>
     </div>
   );

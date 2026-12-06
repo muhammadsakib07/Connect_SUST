@@ -42,6 +42,14 @@ const navigationActions = {
     label: "Profile",
     icon: "profile",
   },
+  messages: { key: "messages", type: "action", action: "messages", label: "Messages", icon: "messages" },
+  admin: {
+    key: "admin",
+    type: "action",
+    action: "admin",
+    label: "Admin",
+    icon: "tools",
+  },
 };
 
 const categoryIcons = {
