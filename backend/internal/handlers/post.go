@@ -16,6 +16,8 @@ import (
 
 var phonePattern = regexp.MustCompile(`^(?:\+?88)?01[3-9][0-9]{8}$`)
 
+const maxPostContentLength = 10000
+
 type createPostRequest struct {
 	CategoryID   *int64   `json:"category_id"`
 	PostType     string   `json:"post_type"`
@@ -71,7 +73,7 @@ func CreatePost(db postCreator) http.HandlerFunc {
 			return
 		}
 
-		if req.Content == "" || utf8.RuneCountInString(req.Content) > 10000 {
+		if req.Content == "" || utf8.RuneCountInString(req.Content) > maxPostContentLength {
 			writeError(w, http.StatusBadRequest, "Content must be between 1 and 10000 characters")
 			return
 		}

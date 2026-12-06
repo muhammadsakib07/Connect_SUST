@@ -8,11 +8,9 @@ import (
 	"unicode/utf8"
 
 	"project250/backend/internal/middleware"
-
-	"github.com/jackc/pgx/v5/pgxpool"
 )
 
-func UpdatePost(db *pgxpool.Pool) http.HandlerFunc {
+func UpdatePost(db postCreator) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
 		if err != nil || id <= 0 {
@@ -46,6 +44,11 @@ func UpdatePost(db *pgxpool.Pool) http.HandlerFunc {
 
 		if input.Content == "" {
 			writeError(w, http.StatusBadRequest, "Content is required")
+			return
+		}
+
+		if utf8.RuneCountInString(input.Content) > maxPostContentLength {
+			writeError(w, http.StatusBadRequest, "Content must be between 1 and 10000 characters")
 			return
 		}
 
