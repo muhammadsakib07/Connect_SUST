@@ -2,10 +2,9 @@
 import { useEffect, useState } from "react";
 import { api } from "../lib/api";
 
-export default function Notifications() {
+export default function Notifications({ open, onOpenChange }) {
     const [notifications, setNotifications] = useState([]);
-    const [open, setOpen] = useState(false);
-    const [loading, setLoading] = useState(false);
+    const [loading, setLoading] = useState(true);
     const [error, setError] = useState("");
 
     const unreadCount = notifications.filter(
@@ -27,7 +26,30 @@ export default function Notifications() {
     }
 
     useEffect(() => {
-        loadNotifications();
+        let active = true;
+
+        async function fetchInitialNotifications() {
+            try {
+                const data = await api.getMyNotifications();
+                if (active) {
+                    setNotifications(data.notifications || []);
+                }
+            } catch (err) {
+                if (active) {
+                    setError(err.message || "Could not load notifications.");
+                }
+            } finally {
+                if (active) {
+                    setLoading(false);
+                }
+            }
+        }
+
+        void fetchInitialNotifications();
+
+        return () => {
+            active = false;
+        };
     }, []);
 
     async function handleMarkRead(id) {
@@ -64,14 +86,23 @@ export default function Notifications() {
     return (
         <div className="notification-container">
             <button
+                type="button"
                 className="notification-bell"
                 onClick={() => {
-                    setOpen(!open);
+                    onOpenChange(!open);
                     if (!open) loadNotifications();
                 }}
                 aria-label="Notifications"
+                aria-expanded={open}
             >
-                🔔
+                <svg
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    aria-hidden="true"
+                >
+                    <path d="M18 9a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9" />
+                    <path d="M10 21h4" />
+                </svg>
 
                 {unreadCount > 0 && (
                     <span className="notification-badge">
