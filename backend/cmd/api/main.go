@@ -10,8 +10,10 @@ import (
 	"syscall"
 	"time"
 
+	"project250/backend/internal/cloudinary"
 	"project250/backend/internal/config"
 	"project250/backend/internal/database"
+	"project250/backend/internal/images"
 	"project250/backend/internal/routes"
 )
 

@@ -1,19 +1,24 @@
 package handlers
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
+	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
 
+	"project250/backend/internal/images"
 	"project250/backend/internal/middleware"
 
 	"github.com/golang-jwt/jwt/v5"
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 )
 
 const testJWTSecret = "test-secret-with-at-least-thirty-two-characters"
@@ -48,6 +53,17 @@ func performAuthenticatedPost(
 ) *httptest.ResponseRecorder {
 	t.Helper()
 
+	req := httptest.NewRequest(http.MethodPost, path, strings.NewReader(body))
+	return performAuthenticatedRequest(t, handler, req)
+}
+
+func performAuthenticatedRequest(
+	t *testing.T,
+	handler http.Handler,
+	req *http.Request,
+) *httptest.ResponseRecorder {
+	t.Helper()
+
 	now := time.Now()
 	token := jwt.NewWithClaims(jwt.SigningMethodHS256, &middleware.Claims{
 		Username: "test-user",
@@ -64,11 +80,15 @@ func performAuthenticatedPost(
 		t.Fatal(err)
 	}
 
-	req := httptest.NewRequest(http.MethodPost, path, strings.NewReader(body))
 	req.SetPathValue("id", "42")
 	req.Header.Set("Authorization", "Bearer "+tokenString)
 	rec := httptest.NewRecorder()
-	middleware.RequireAuth(testJWTSecret)(handler).ServeHTTP(rec, req)
+	authDB := authDBStub{
+		queryRow: func(string, ...any) pgx.Row {
+			return authRow{values: []any{true, "student@student.sust.edu", "student"}}
+		},
+	}
+	middleware.RequireAuth(testJWTSecret, authDB, "")(handler).ServeHTTP(rec, req)
 	return rec
 }
 
@@ -228,5 +248,184 @@ func TestCreatePostReturnsInternalServerErrorOnDatabaseError(t *testing.T) {
 	rec := performCreatePost(t, db, `{"category_id":3,"post_type":"general","title":"A test post","content":"Post body"}`)
 	if rec.Code != http.StatusInternalServerError {
 		t.Fatalf("got status %d, want %d: %s", rec.Code, http.StatusInternalServerError, rec.Body.String())
+	}
+}
+
+type postTransactionStub struct {
+	execErr    error
+	committed  bool
+	rolledBack bool
+	imageURL   string
+}
+
+func (tx *postTransactionStub) QueryRow(context.Context, string, ...any) pgx.Row {
+	return postRow{}
+}
+
+func (tx *postTransactionStub) Exec(_ context.Context, _ string, args ...any) (pgconn.CommandTag, error) {
+	if len(args) > 1 {
+		tx.imageURL, _ = args[1].(string)
+	}
+	return pgconn.NewCommandTag("INSERT 0 1"), tx.execErr
+}
+
+func (tx *postTransactionStub) Commit(context.Context) error {
+	tx.committed = true
+	return nil
+}
+
+func (tx *postTransactionStub) Rollback(context.Context) error {
+	tx.rolledBack = true
+	return nil
+}
+
+type postImageStorageStub struct {
+	asset      images.Asset
+	uploadErr  error
+	deleteErr  error
+	deletedIDs []string
+}
+
+func (storage *postImageStorageStub) Upload(
+	_ context.Context,
+	_ string,
+	_ string,
+	file io.Reader,
+) (images.Asset, error) {
+	_, _ = io.Copy(io.Discard, file)
+	return storage.asset, storage.uploadErr
+}
+
+func (*postImageStorageStub) PublicIDFromURL(string) (string, bool) {
+	return "", false
+}
+
+func (storage *postImageStorageStub) Delete(_ context.Context, publicID string) error {
+	storage.deletedIDs = append(storage.deletedIDs, publicID)
+	return storage.deleteErr
+}
+
+func createMultipartPostRequest(t *testing.T) *http.Request {
+	t.Helper()
+	body := &bytes.Buffer{}
+	form := multipart.NewWriter(body)
+	for name, value := range map[string]string{
+		"post_type": "general",
+		"title":     "A post with a photo",
+		"content":   "Post body",
+	} {
+		if err := form.WriteField(name, value); err != nil {
+			t.Fatal(err)
+		}
+	}
+	file, err := form.CreateFormFile("images", "photo.png")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = file.Write([]byte{0x89, 'P', 'N', 'G', 0x0d, 0x0a, 0x1a, 0x0a})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := form.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	req := httptest.NewRequest(http.MethodPost, "/api/v1/posts", body)
+	req.Header.Set("Content-Type", form.FormDataContentType())
+	return req
+}
+
+func TestCreatePostRollsBackAndDeletesImagesWhenDatabaseSaveFails(t *testing.T) {
+	tx := &postTransactionStub{execErr: errors.New("database failure")}
+	storage := &postImageStorageStub{
+		asset: images.Asset{
+			URL:      "https://res.cloudinary.com/test/image/upload/post.png",
+			PublicID: "connectsust/posts/42/photo",
+		},
+	}
+	options := CreatePostOptions{
+		ImageStorage: storage,
+		BeginTransaction: func(context.Context) (PostTransaction, error) {
+			return tx, nil
+		},
+	}
+	handler := CreatePost(postCreatorFunc(func(context.Context, string, ...any) pgx.Row {
+		t.Fatal("multipart post creation must use its transaction")
+		return nil
+	}), options)
+
+	rec := performAuthenticatedRequest(t, handler, createMultipartPostRequest(t))
+	if rec.Code != http.StatusInternalServerError {
+		t.Fatalf("got status %d, want %d: %s", rec.Code, http.StatusInternalServerError, rec.Body.String())
+	}
+	if !tx.rolledBack || tx.committed {
+		t.Fatalf("transaction state = rolled back %t, committed %t; want rollback only", tx.rolledBack, tx.committed)
+	}
+	if len(storage.deletedIDs) != 1 || storage.deletedIDs[0] != storage.asset.PublicID {
+		t.Fatalf("deleted assets = %v, want [%q]", storage.deletedIDs, storage.asset.PublicID)
+	}
+}
+
+func TestCreatePostWithImagesCommitsImageURL(t *testing.T) {
+	tx := &postTransactionStub{}
+	storage := &postImageStorageStub{
+		asset: images.Asset{
+			URL:      "https://res.cloudinary.com/test/image/upload/post.png",
+			PublicID: "connectsust/posts/42/photo",
+		},
+	}
+	options := CreatePostOptions{
+		ImageStorage: storage,
+		BeginTransaction: func(context.Context) (PostTransaction, error) {
+			return tx, nil
+		},
+	}
+	handler := CreatePost(postCreatorFunc(func(context.Context, string, ...any) pgx.Row {
+		t.Fatal("multipart post creation must use its transaction")
+		return nil
+	}), options)
+
+	rec := performAuthenticatedRequest(t, handler, createMultipartPostRequest(t))
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("got status %d, want %d: %s", rec.Code, http.StatusCreated, rec.Body.String())
+	}
+	if !tx.committed || tx.rolledBack {
+		t.Fatalf("transaction state = committed %t, rolled back %t; want commit only", tx.committed, tx.rolledBack)
+	}
+	if tx.imageURL != storage.asset.URL {
+		t.Fatalf("stored image URL = %q, want %q", tx.imageURL, storage.asset.URL)
+	}
+	if len(storage.deletedIDs) != 0 {
+		t.Fatalf("deleted assets = %v, want none", storage.deletedIDs)
+	}
+}
+
+func TestParseCreatePostRequestRejectsNonImageFiles(t *testing.T) {
+	req := createMultipartPostRequest(t)
+	body := &bytes.Buffer{}
+	form := multipart.NewWriter(body)
+	if err := form.WriteField("post_type", "general"); err != nil {
+		t.Fatal(err)
+	}
+	file, err := form.CreateFormFile("images", "not-an-image.txt")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := file.Write([]byte("not an image")); err != nil {
+		t.Fatal(err)
+	}
+	if err := form.Close(); err != nil {
+		t.Fatal(err)
+	}
+	req.Body = io.NopCloser(bytes.NewReader(body.Bytes()))
+	req.ContentLength = int64(body.Len())
+	req.Header.Set("Content-Type", form.FormDataContentType())
+
+	_, _, err = parseCreatePostRequest(httptest.NewRecorder(), req)
+	if err == nil || !strings.Contains(err.Error(), "Only JPEG, PNG, and WebP") {
+		t.Fatalf("parseCreatePostRequest() error = %v, want unsupported image error", err)
+	}
+	if req.MultipartForm != nil {
+		req.MultipartForm.RemoveAll()
 	}
 }
