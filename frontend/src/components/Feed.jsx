@@ -29,9 +29,12 @@ function formatPostTimestamp(value) {
 function Feed({
   currentUser,
   onLoginRequired,
+  onViewProfile,
   searchQuery = "",
   selectedCategory = "",
   refreshKey = 0,
+  targetPostId = null,
+  targetPostKey = 0,
 }) {
   const [posts, setPosts] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -48,7 +51,9 @@ function Feed({
     content: "",
   });
   const [actionLoading, setActionLoading] = useState(false);
+  const [loadedTarget, setLoadedTarget] = useState(null);
   const isSearching = Boolean(searchQuery.trim());
+  const isShortSearch = isSearching && searchQuery.trim().length < 2;
   const isFilteringCategory = Boolean(selectedCategory);
   const requestKey = JSON.stringify([
     searchQuery.trim(),
@@ -58,6 +63,15 @@ function Feed({
   const isLoading = loading || loadedRequestKey !== requestKey;
   const canLoadMore = hasMore && offset <= MAX_PAGE_OFFSET;
   const reachedPaginationLimit = offset > MAX_PAGE_OFFSET;
+  const isCurrentTarget = loadedTarget?.postId === targetPostId
+    && loadedTarget?.requestId === targetPostKey;
+  const targetPost = isCurrentTarget ? loadedTarget.post : null;
+  const targetPostError = isCurrentTarget ? loadedTarget.error : "";
+  const displayPosts = targetPost && !posts.some(
+    (post) => String(post.id) === String(targetPost.id)
+  )
+    ? [targetPost, ...posts]
+    : posts;
 
   const fetchPosts = useCallback((pageOffset) => {
     if (searchQuery.trim()) {
@@ -102,6 +116,19 @@ function Feed({
     let active = true;
 
     async function loadInitialPosts() {
+      const query = searchQuery.trim();
+      if (query && query.length < 2) {
+        setPosts([]);
+        setOffset(0);
+        setHasMore(false);
+        setError("");
+        setLoading(false);
+        setLoadingMore(false);
+        setLoadMoreError("");
+        setLoadedRequestKey(requestKey);
+        return;
+      }
+
       try {
         const data = await fetchPosts(0);
         if (!active || generation !== requestGeneration.current) return;
@@ -130,7 +157,48 @@ function Feed({
     return () => {
       active = false;
     };
-  }, [fetchPosts, requestKey]);
+  }, [fetchPosts, requestKey, searchQuery]);
+
+  useEffect(() => {
+    if (!targetPostId) return;
+
+    let active = true;
+
+    api.getPost(targetPostId)
+      .then((post) => {
+        if (active) {
+          setLoadedTarget({
+            postId: targetPostId,
+            requestId: targetPostKey,
+            post,
+            error: "",
+          });
+        }
+      })
+      .catch((err) => {
+        if (active) {
+          setLoadedTarget({
+            postId: targetPostId,
+            requestId: targetPostKey,
+            post: null,
+            error: err.message || "Could not load this post.",
+          });
+        }
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [targetPostId, targetPostKey]);
+
+  useEffect(() => {
+    if (!targetPost || isLoading || error) return;
+
+    document.getElementById(`post-${targetPost.id}`)?.scrollIntoView({
+      behavior: "smooth",
+      block: "center",
+    });
+  }, [targetPost, targetPostId, isLoading, error]);
 
   async function loadMore() {
     if (loadingMore || offset > MAX_PAGE_OFFSET) return;
@@ -218,6 +286,16 @@ async function handleDeletePost(postId) {
         setActionLoading(false);
       }
     }
+
+  if (isShortSearch) {
+    return (
+      <div className="feed-message feed-status-message" role="status">
+        <h3>Keep searching</h3>
+        <p>Enter at least two characters to search community posts.</p>
+      </div>
+    );
+  }
+
   if (isLoading) {
     return (
       <div className="feed-message feed-status-message" role="status" aria-live="polite">
@@ -246,33 +324,45 @@ async function handleDeletePost(postId) {
     );
   }
 
-  if (posts.length === 0) {
+  if (displayPosts.length === 0) {
     return (
-      <div className="feed-message feed-empty-state" role="status">
-        <div className="empty-icon" aria-hidden="true">✦</div>
-        <h3>
-          {isSearching
-            ? `No results for “${searchQuery.trim()}”`
-            : isFilteringCategory
-              ? "No posts in this category yet"
-              : "No community posts yet"}
-        </h3>
-        <p>
-          {isSearching
-            ? "Try a different search term."
-            : isFilteringCategory
-              ? "There are no active posts in this category right now."
-              : "Be the first to share an update with the SUST community."}
-        </p>
-      </div>
+      <>
+        {targetPostError && (
+          <div className="feed-message feed-status-message" role="alert">
+            <p>Unable to open this post: {targetPostError}</p>
+          </div>
+        )}
+        <div className="feed-message feed-empty-state" role="status">
+          <div className="empty-icon" aria-hidden="true">✦</div>
+          <h3>
+            {isSearching
+              ? `No results for “${searchQuery.trim()}”`
+              : isFilteringCategory
+                ? "No posts in this category yet"
+                : "No community posts yet"}
+          </h3>
+          <p>
+            {isSearching
+              ? "Try a different search term."
+              : isFilteringCategory
+                ? "There are no active posts in this category right now."
+                : "Be the first to share an update with the SUST community."}
+          </p>
+        </div>
+      </>
     );
   }
 
   return (
     <>
+      {targetPostError && (
+        <div className="feed-message feed-status-message" role="alert">
+          <p>Unable to open this post: {targetPostError}</p>
+        </div>
+      )}
       <div className="feed-list">
-        {posts.map((post) => (
-          <article className="post-card" key={post.id}>
+        {displayPosts.map((post) => (
+          <article className="post-card" id={`post-${post.id}`} key={post.id}>
             <div className="post-header">
               <div className="post-avatar">
                 {post.author?.avatar_url ? (
@@ -288,7 +378,17 @@ async function handleDeletePost(postId) {
               <div className="post-author">
                 <strong>{post.author?.full_name || "SUST Student"}</strong>
                 <span>
-                  @{post.author?.username || "student"}
+                  {post.author?.username ? (
+                    <button
+                      type="button"
+                      className="post-author-profile-link"
+                      onClick={() => onViewProfile?.(post.author.username)}
+                    >
+                      @{post.author.username}
+                    </button>
+                  ) : (
+                    "@student"
+                  )}
                   <span className="post-meta-separator" aria-hidden="true">·</span>
                   <time dateTime={post.created_at || undefined}>
                     {formatPostTimestamp(post.created_at)}
@@ -389,6 +489,20 @@ async function handleDeletePost(postId) {
                 </>
               )}
             </div>
+
+            {post.images?.length > 0 && (
+              <div className="post-image-gallery" aria-label="Post images">
+                {post.images.map((image, index) => (
+                  <img
+                    key={image.id || image.image_url}
+                    src={image.image_url}
+                    alt={`Image ${index + 1} for ${post.title}`}
+                    loading="lazy"
+                    decoding="async"
+                  />
+                ))}
+              </div>
+            )}
 
             {currentUser &&
               String(currentUser.id) === String(post.author?.id) && (

@@ -2,7 +2,11 @@
 import { useEffect, useState } from "react";
 import { api } from "../lib/api";
 
-export default function Notifications({ open, onOpenChange }) {
+export default function Notifications({
+    open,
+    onOpenChange,
+    onNotificationClick,
+}) {
     const [notifications, setNotifications] = useState([]);
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState("");
@@ -66,6 +70,13 @@ export default function Notifications({ open, onOpenChange }) {
         } catch (err) {
             setError(err.message || "Could not update notification.");
         }
+    }
+
+    async function handleNotificationClick(notification) {
+        if (notification.post_id) {
+            onNotificationClick?.(notification.post_id);
+        }
+        await handleMarkRead(notification.id);
     }
 
     async function handleMarkAllRead() {
@@ -140,7 +151,7 @@ export default function Notifications({ open, onOpenChange }) {
                                     className={`notification-item ${
                                         item.is_read ? "read" : "unread"
                                     }`}
-                                    onClick={() => handleMarkRead(item.id)}
+                                    onClick={() => handleNotificationClick(item)}
                                 >
                                     <div>
                                         <strong>

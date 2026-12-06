@@ -1,16 +1,22 @@
 package handlers
 
 import (
+	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"strconv"
 
 	"project250/backend/internal/middleware"
 
-	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/jackc/pgx/v5"
 )
 
-func UpdatePostStatus(db *pgxpool.Pool) http.HandlerFunc {
+type postStatusQuerier interface {
+	QueryRow(context.Context, string, ...any) pgx.Row
+}
+
+func UpdatePostStatus(db postStatusQuerier) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
 		if err != nil || id <= 0 {
@@ -49,11 +55,17 @@ func UpdatePostStatus(db *pgxpool.Pool) http.HandlerFunc {
 			    updated_at = NOW()
 			WHERE id = $2
 			  AND user_id = $3::bigint
+			  AND status <> 'hidden'
 			RETURNING id
 		`, input.Status, id, user.ID).Scan(&updatedID)
 
-		if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
 			writeError(w, http.StatusNotFound, "Post not found or you do not own this post")
+			return
+		}
+
+		if err != nil {
+			writeError(w, http.StatusInternalServerError, "Could not update post status")
 			return
 		}
 

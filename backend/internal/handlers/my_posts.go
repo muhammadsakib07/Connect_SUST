@@ -34,11 +34,16 @@ func GetMyPosts(db *pgxpool.Pool) http.HandlerFunc {
 				COALESCE(p.contact_phone, ''),
 				p.status,
 				p.created_at::text,
-				c.name,
+				COALESCE(c.name, ''),
 				u.id,
 				u.full_name,
 				u.username,
-				COALESCE(u.avatar_url, '')
+				COALESCE(u.avatar_url, ''),
+				COALESCE(
+					(SELECT json_agg(json_build_object('id', pi.id, 'image_url', pi.image_url) ORDER BY pi.id)
+					 FROM post_images pi WHERE pi.post_id = p.id),
+					'[]'::json
+				)
 			FROM posts p
 			JOIN users u ON u.id = p.user_id
 			LEFT JOIN categories c ON c.id = p.category_id
@@ -56,24 +61,7 @@ func GetMyPosts(db *pgxpool.Pool) http.HandlerFunc {
 		posts := make([]feedPost, 0)
 
 		for rows.Next() {
-			var post feedPost
-
-			err := rows.Scan(
-				&post.ID,
-				&post.Title,
-				&post.Content,
-				&post.PostType,
-				&post.Price,
-				&post.Location,
-				&post.ContactPhone,
-				&post.Status,
-				&post.CreatedAt,
-				&post.CategoryName,
-				&post.Author.ID,
-				&post.Author.FullName,
-				&post.Author.Username,
-				&post.Author.AvatarURL,
-			)
+			post, err := scanFeedPost(rows)
 
 			if err != nil {
 				writeError(w, http.StatusInternalServerError, "Could not read your posts")
