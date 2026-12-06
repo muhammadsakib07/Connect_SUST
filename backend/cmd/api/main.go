@@ -24,6 +24,19 @@ func main() {
 		log.Fatal("JWT_SECRET must be at least 32 characters")
 	}
 
+	cloudinaryStorage, err := cloudinary.New(
+		cfg.CloudinaryCloudName,
+		cfg.CloudinaryAPIKey,
+		cfg.CloudinaryAPISecret,
+	)
+	if err != nil {
+		log.Fatalf("Cloudinary configuration is invalid: %v", err)
+	}
+	var imageStorage images.Storage
+	if cloudinaryStorage != nil {
+		imageStorage = cloudinaryStorage
+	}
+
 	db, err := database.Connect(cfg.DatabaseURL)
 	if err != nil {
 		log.Fatalf("Could not connect to PostgreSQL: %v", err)
