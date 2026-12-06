@@ -12,6 +12,8 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"project250/backend/internal/middleware"
+
 	"github.com/golang-jwt/jwt/v5"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
@@ -22,12 +24,6 @@ import (
 type loginRequest struct {
 	Identifier string `json:"identifier"`
 	Password   string `json:"password"`
-}
-
-type loginClaims struct {
-	Username string `json:"username"`
-	Role     string `json:"role"`
-	jwt.RegisteredClaims
 }
 
 func Login(db *pgxpool.Pool, jwtSecret string) http.HandlerFunc {
@@ -89,7 +85,7 @@ func Login(db *pgxpool.Pool, jwtSecret string) http.HandlerFunc {
 
 		now := time.Now()
 
-		claims := loginClaims{
+		claims := middleware.Claims{
 			Username: username,
 			Role:     role,
 			RegisteredClaims: jwt.RegisteredClaims{
