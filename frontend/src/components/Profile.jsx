@@ -1,6 +1,12 @@
 
 import { useEffect, useState } from "react";
 import { api } from "../lib/api";
+import {
+    countPostContentCharacters,
+    limitPostContent,
+    MAX_POST_CONTENT_CODE_UNITS,
+    MAX_POST_CONTENT_LENGTH,
+} from "../lib/postContent";
 
 export default function Profile({ onLogout }) {
     const [profile, setProfile] = useState(null);
@@ -252,15 +258,19 @@ async function handlePostStatus(postId, status) {
 
                             <textarea
                                 value={postForm.content}
-                                onChange={(e) =>
-                                    setPostForm({
-                                        ...postForm,
-                                        content: e.target.value,
-                                    })
-                                }
+                                onChange={(e) => setPostForm((current) => ({
+                                    ...current,
+                                    content: limitPostContent(e.target.value),
+                                }))}
+                                maxLength={MAX_POST_CONTENT_CODE_UNITS}
+                                aria-label="Post content"
+                                aria-describedby={`profile-post-content-limit-${post.id}`}
                                 rows={4}
                                 placeholder="Post content"
                             />
+                            <p id={`profile-post-content-limit-${post.id}`} className="form-help">
+                                {countPostContentCharacters(postForm.content)} / {MAX_POST_CONTENT_LENGTH.toLocaleString()} characters
+                            </p>
 
                             <div className="post-management-actions">
                                 <button

@@ -1649,10 +1649,42 @@ button {
   line-height: 1;
 }
 
+.load-more-wrap {
+  display: flex;
+  justify-content: center;
+  padding: 18px 0 30px;
+}
 
+.load-more-button,
+.load-more-error button {
+  padding: 10px 20px;
+  border: 1px solid #dfe5eb;
+  border-radius: 8px;
+  background: #ffffff;
+  color: #176b55;
+  font-weight: 700;
+}
 
+.load-more-button:hover,
+.load-more-error button:hover {
+  background: #f0f7f4;
+}
 
+.load-more-button:disabled,
+.load-more-error button:disabled {
+  cursor: wait;
+  opacity: 0.65;
+}
 
+.load-more-error {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  margin-top: 16px;
+  color: #b42318;
+  font-size: 13px;
+}
 
 @media (max-width: 650px) {
   .post-composer {
@@ -1664,6 +1696,10 @@ button {
     font-size: 12px;
   }
 
+  .load-more-error {
+    flex-direction: column;
+    text-align: center;
+  }
 }
 
 /* Shared community feed design system */
@@ -3142,13 +3178,41 @@ button {
   background: var(--color-primary-hover);
 }
 
+.app .load-more-wrap {
+  padding: 20px 0 30px;
+}
 
+.app .load-more-button,
+.app .load-more-error button {
+  min-height: 40px;
+  padding: 9px 18px;
+  border-color: var(--color-border);
+  border-radius: var(--radius-control);
+  font-size: 13px;
+  transition: border-color 140ms ease, background 140ms ease, color 140ms ease;
+}
 
+.app .load-more-button:hover:not(:disabled),
+.app .load-more-error button:hover:not(:disabled) {
+  border-color: var(--color-primary-border);
+  background: var(--color-primary-subtle);
+  color: var(--color-primary-hover);
+}
+
+.app .load-more-end-message {
+  margin: 0;
+  padding: 14px 18px 24px;
+  color: var(--color-text-secondary);
+  font-size: 13px;
+  text-align: center;
+}
 
 .app .post-management-actions button:focus-visible,
 .app .like-button:focus-visible,
 .app .comment-form button:focus-visible,
-.app .retry-button:focus-visible {
+.app .retry-button:focus-visible,
+.app .load-more-button:focus-visible,
+.app .load-more-error button:focus-visible {
   outline: 2px solid var(--color-primary);
   outline-offset: 2px;
 }

@@ -66,11 +66,20 @@ function LikeButton({ postId, currentUser, onLoginRequired }) {
 
   return (
     <button
+      type="button"
       className={`like-button ${liked ? "liked" : ""}`}
       onClick={handleLike}
       disabled={loading}
+      aria-pressed={liked}
+      aria-label={`${liked ? "Unlike" : "Like"} post. ${likesCount} ${
+        likesCount === 1 ? "like" : "likes"
+      }`}
     >
-      {liked ? "♥ Liked" : "♡ Like"} · {likesCount}
+      <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
+        <path d="M20.8 8.8c0 5.2-8.8 11-8.8 11s-8.8-5.8-8.8-11A4.8 4.8 0 0 1 12 6.4a4.8 4.8 0 0 1 8.8 2.4Z" />
+      </svg>
+      <span>{liked ? "Liked" : "Like"}</span>
+      <span className="like-count">{likesCount}</span>
     </button>
   );
 }
