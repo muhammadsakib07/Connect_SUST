@@ -45,14 +45,16 @@ func main() {
 
 	log.Println("PostgreSQL connected successfully")
 
+	handler, shutdownChat := routes.NewWithShutdown(db, cfg.JWTSecret, cfg.AdminEmail, imageStorage)
 	server := &http.Server{
 		Addr:              ":" + cfg.Port,
-		Handler:           routes.New(db, cfg.JWTSecret),
+		Handler:           handler,
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       10 * time.Second,
 		WriteTimeout:      10 * time.Second,
 		IdleTimeout:       60 * time.Second,
 	}
+	server.RegisterOnShutdown(shutdownChat)
 
 	log.Printf("ConnectSUST API starting on http://localhost:%s", cfg.Port)
 

@@ -1,39 +1,67 @@
 package routes
 
 import (
+	"context"
 	"net/http"
 	"os"
 	"strings"
 	"time"
 
+	"project250/backend/internal/email"
 	"project250/backend/internal/handlers"
+	"project250/backend/internal/images"
 	"project250/backend/internal/middleware"
 
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
-func New(db *pgxpool.Pool, jwtSecret string) http.Handler {
-	mux := http.NewServeMux()
+func New(db *pgxpool.Pool, jwtSecret, adminEmail string, imageStorage images.Storage) http.Handler {
+	handler, _ := NewWithShutdown(db, jwtSecret, adminEmail, imageStorage)
+	return handler
+}
 
-	// 10 attempts per minute per IP, shared by login and register.
+func NewWithShutdown(db *pgxpool.Pool, jwtSecret, adminEmail string, imageStorage images.Storage) (http.Handler, func()) {
+	mux := http.NewServeMux()
+	chatHub := handlers.NewChatHub()
+
+	// Authentication endpoints share a limit of 10 attempts per minute per IP.
 	authLimit := middleware.NewRateLimiter(10, time.Minute).Limit
+	chatTicketLimit := middleware.NewRateLimiter(10, time.Minute).Limit
+	requireAuth := middleware.RequireAuth(jwtSecret, db, adminEmail)
+	mailer := email.NewSMTPMailerFromEnv()
+	postOptions := handlers.CreatePostOptions{
+		ImageStorage: imageStorage,
+		BeginTransaction: func(ctx context.Context) (handlers.PostTransaction, error) {
+			return db.Begin(ctx)
+		},
+	}
 
 	// Public routes
 	mux.HandleFunc("GET /api/v1/health", handlers.Health(db))
-	mux.Handle("POST /api/v1/auth/register", authLimit(handlers.Register(db)))
-	mux.Handle("POST /api/v1/auth/login", authLimit(handlers.Login(db, jwtSecret)))
+	mux.Handle("POST /api/v1/auth/register", authLimit(handlers.Register(db, mailer)))
+	mux.Handle("POST /api/v1/auth/login", authLimit(handlers.Login(db, jwtSecret, adminEmail)))
+	mux.Handle("POST /api/v1/auth/verify-email", authLimit(handlers.VerifyEmail(db)))
+	mux.Handle("POST /api/v1/auth/resend-otp", authLimit(handlers.ResendOTP(db, mailer)))
+	mux.Handle("POST /api/v1/auth/migrate-email", authLimit(handlers.MigrateEmail(db, mailer)))
 
 	// Protected routes
+	mux.Handle("POST /api/v1/chat/conversations", requireAuth(http.HandlerFunc(handlers.CreateChatConversation(db))))
+	mux.Handle("GET /api/v1/chat/conversations", requireAuth(http.HandlerFunc(handlers.ListChatConversations(db))))
+	mux.Handle("GET /api/v1/chat/conversations/{id}/messages", requireAuth(http.HandlerFunc(handlers.GetChatHistory(db))))
+	mux.Handle("POST /api/v1/chat/conversations/{id}/messages", requireAuth(http.HandlerFunc(handlers.SendChatMessage(db, chatHub))))
+	mux.Handle("PATCH /api/v1/chat/conversations/{id}/read", requireAuth(http.HandlerFunc(handlers.MarkChatRead(db))))
+	mux.Handle("POST /api/v1/chat/ws-ticket", requireAuth(chatTicketLimit(handlers.IssueChatWebSocketTicket(db))))
+	mux.Handle("GET /api/v1/chat/ws", handlers.ChatWebSocket(db, chatHub, allowedOrigins()))
 
 	mux.Handle(
 		"GET /api/v1/me",
-		middleware.RequireAuth(jwtSecret)(
+		requireAuth(
 			http.HandlerFunc(handlers.Me),
 		),
 	)
 	mux.Handle(
 		"GET /api/v1/admin/check",
-		middleware.RequireAuth(jwtSecret)(
+		requireAuth(
 			middleware.RequireRole("admin")(
 				http.HandlerFunc(handlers.AdminCheck),
 			),
@@ -41,16 +69,24 @@ func New(db *pgxpool.Pool, jwtSecret string) http.Handler {
 	)
 	mux.Handle(
 		"GET /api/v1/me/profile",
-		middleware.RequireAuth(jwtSecret)(
+		requireAuth(
 			http.HandlerFunc(handlers.GetProfile(db)),
 		),
 	)
 
 	mux.Handle(
 		"PUT /api/v1/me/profile",
-		middleware.RequireAuth(jwtSecret)(
+		requireAuth(
 			http.HandlerFunc(handlers.UpdateProfile(db)),
 		),
+	)
+	mux.Handle(
+		"POST /api/v1/me/profile/avatar",
+		requireAuth(handlers.UploadProfileAvatar(db, imageStorage)),
+	)
+	mux.Handle(
+		"DELETE /api/v1/me/profile/avatar",
+		requireAuth(handlers.DeleteProfileAvatar(db, imageStorage)),
 	)
 	mux.HandleFunc(
 		"GET /api/v1/users/{username}",
@@ -58,8 +94,8 @@ func New(db *pgxpool.Pool, jwtSecret string) http.Handler {
 	)
 	mux.Handle(
 		"POST /api/v1/posts",
-		middleware.RequireAuth(jwtSecret)(
-			http.HandlerFunc(handlers.CreatePost(db)),
+		requireAuth(
+			http.HandlerFunc(handlers.CreatePost(db, postOptions)),
 		),
 	)
 	mux.HandleFunc(
@@ -72,25 +108,25 @@ func New(db *pgxpool.Pool, jwtSecret string) http.Handler {
 	)
 	mux.Handle(
 		"PUT /api/v1/posts/{id}",
-		middleware.RequireAuth(jwtSecret)(
+		requireAuth(
 			handlers.UpdatePost(db),
 		),
 	)
 	mux.Handle(
 		"DELETE /api/v1/posts/{id}",
-		middleware.RequireAuth(jwtSecret)(
+		requireAuth(
 			handlers.DeletePost(db),
 		),
 	)
 	mux.Handle(
 		"GET /api/v1/me/posts",
-		middleware.RequireAuth(jwtSecret)(
+		requireAuth(
 			handlers.GetMyPosts(db),
 		),
 	)
 	mux.Handle(
 		"PATCH /api/v1/posts/{id}/status",
-		middleware.RequireAuth(jwtSecret)(
+		requireAuth(
 			handlers.UpdatePostStatus(db),
 		),
 	)
@@ -119,7 +155,7 @@ func New(db *pgxpool.Pool, jwtSecret string) http.Handler {
 	// Protected: create comment
 	mux.Handle(
 		"POST /api/v1/posts/{id}/comments",
-		middleware.RequireAuth(jwtSecret)(
+		requireAuth(
 			handlers.CreateComment(db),
 		),
 	)
@@ -130,57 +166,64 @@ func New(db *pgxpool.Pool, jwtSecret string) http.Handler {
 
 	mux.Handle(
 		"POST /api/v1/posts/{id}/likes",
-		middleware.RequireAuth(jwtSecret)(
+		requireAuth(
 			handlers.LikePost(db),
 		),
 	)
 
 	mux.Handle(
 		"DELETE /api/v1/posts/{id}/likes",
-		middleware.RequireAuth(jwtSecret)(
+		requireAuth(
 			handlers.UnlikePost(db),
 		),
 	)
 	// Protected: check current user's like status
 	mux.Handle(
 		"GET /api/v1/posts/{id}/likes/me",
-		middleware.RequireAuth(jwtSecret)(
+		requireAuth(
 			handlers.GetMyLikeStatus(db),
 		),
 	)
 	// Notifications
 	mux.Handle(
 		"GET /api/v1/notifications",
-		middleware.RequireAuth(jwtSecret)(
+		requireAuth(
 			handlers.GetNotifications(db),
 		),
 	)
 
 	mux.Handle(
 		"GET /api/v1/notifications/unread-count",
-		middleware.RequireAuth(jwtSecret)(
+		requireAuth(
 			handlers.GetUnreadNotificationCount(db),
 		),
 	)
 	mux.Handle(
 		"PATCH /api/v1/notifications/read-all",
-		middleware.RequireAuth(jwtSecret)(
+		requireAuth(
 			handlers.MarkAllNotificationsRead(db),
 		),
 	)
 
 	mux.Handle(
 		"PATCH /api/v1/notifications/{id}/read",
-		middleware.RequireAuth(jwtSecret)(
+		requireAuth(
 			handlers.MarkNotificationRead(db),
 		),
 	)
-	return middleware.Logger(cors(limitBody(mux)))
+	return middleware.Logger(cors(limitBody(mux))), chatHub.Shutdown
 }
 
 func limitBody(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		r.Body = http.MaxBytesReader(w, r.Body, 1<<20)
+		maxBodySize := int64(1 << 20)
+		if r.Method == http.MethodPost && r.URL.Path == "/api/v1/posts" {
+			maxBodySize = images.MaxPostImageRequestSize
+		}
+		if r.Method == http.MethodPost && r.URL.Path == "/api/v1/me/profile/avatar" {
+			maxBodySize = images.MaxSingleImageRequestSize
+		}
+		r.Body = http.MaxBytesReader(w, r.Body, maxBodySize)
 		next.ServeHTTP(w, r)
 	})
 }
