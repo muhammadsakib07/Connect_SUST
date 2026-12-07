@@ -122,18 +122,17 @@ Design notes live in [`docs/requirements.md`](docs/requirements.md) and [`docs/a
 
 ## 📸 Screenshots
 
-> Screenshots are not in the repository yet. To add them:
-> 1. Create a `docs/screenshots/` folder.
-> 2. Save your images there (for example `feed.png`).
-> 3. Replace the placeholders below with `![Feed](docs/screenshots/feed.png)`.
+### 🏠 Home Feed
+![Home Feed](docs/screenshots/feed.png)
 
-| 🏠 Home Feed | ✍️ Create Post |
-|:---:|:---:|
-| *Screenshot coming soon* | *Screenshot coming soon* |
+### ✍️ Create Post
+![Create Post](docs/screenshots/createpost.png)
 
-| 👤 Profile | 🔔 Notifications |
-|:---:|:---:|
-| *Screenshot coming soon* | *Screenshot coming soon* |
+### 👤 Profile
+![User Profile](docs/screenshots/profile.png)
+
+### 🔔 Notifications
+![Notifications](docs/screenshots/notifications.png)
 
 ---
 
