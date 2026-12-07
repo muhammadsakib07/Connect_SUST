@@ -15,25 +15,10 @@ func GetCategoryPosts(db *pgxpool.Pool) http.HandlerFunc {
 			return
 		}
 
-		limit := 20
-		offset := 0
-
-		if value := r.URL.Query().Get("limit"); value != "" {
-			parsed, err := strconv.Atoi(value)
-			if err != nil || parsed < 1 || parsed > 50 {
-				writeError(w, http.StatusBadRequest, "Limit must be between 1 and 50")
-				return
-			}
-			limit = parsed
-		}
-
-		if value := r.URL.Query().Get("offset"); value != "" {
-			parsed, err := strconv.Atoi(value)
-			if err != nil || parsed < 0 {
-				writeError(w, http.StatusBadRequest, "Offset must be zero or greater")
-				return
-			}
-			offset = parsed
+		limit, offset, err := parsePagination(r)
+		if err != nil {
+			writeError(w, http.StatusBadRequest, err.Error())
+			return
 		}
 
 		rows, err := db.Query(r.Context(), `
@@ -52,7 +37,12 @@ func GetCategoryPosts(db *pgxpool.Pool) http.HandlerFunc {
 				u.id,
 				u.full_name,
 				u.username,
-				COALESCE(u.avatar_url, '')
+				COALESCE(u.avatar_url, ''),
+				COALESCE(
+					(SELECT json_agg(json_build_object('id', pi.id, 'image_url', pi.image_url) ORDER BY pi.id)
+					 FROM post_images pi WHERE pi.post_id = p.id),
+					'[]'::json
+				)
 			FROM posts p
 			JOIN users u ON u.id = p.user_id
 			JOIN categories c ON c.id = p.category_id
@@ -60,7 +50,7 @@ func GetCategoryPosts(db *pgxpool.Pool) http.HandlerFunc {
 			  AND p.status = 'active'
 			ORDER BY p.created_at DESC, p.id DESC
 			LIMIT $2 OFFSET $3
-		`, categoryID, limit, offset)
+		`, categoryID, limit+1, offset)
 
 		if err != nil {
 			writeError(w, http.StatusInternalServerError, "Could not retrieve category posts")
@@ -71,24 +61,7 @@ func GetCategoryPosts(db *pgxpool.Pool) http.HandlerFunc {
 		posts := make([]feedPost, 0)
 
 		for rows.Next() {
-			var post feedPost
-
-			err := rows.Scan(
-				&post.ID,
-				&post.Title,
-				&post.Content,
-				&post.PostType,
-				&post.Price,
-				&post.Location,
-				&post.ContactPhone,
-				&post.Status,
-				&post.CreatedAt,
-				&post.CategoryName,
-				&post.Author.ID,
-				&post.Author.FullName,
-				&post.Author.Username,
-				&post.Author.AvatarURL,
-			)
+			post, err := scanFeedPost(rows)
 
 			if err != nil {
 				writeError(w, http.StatusInternalServerError, "Could not read category posts")
@@ -103,11 +76,14 @@ func GetCategoryPosts(db *pgxpool.Pool) http.HandlerFunc {
 			return
 		}
 
+		posts, hasMore := trimPage(posts, limit)
+
 		writeJSON(w, http.StatusOK, map[string]interface{}{
 			"category_id": categoryID,
 			"posts":       posts,
 			"limit":       limit,
 			"offset":      offset,
+			"has_more":    hasMore,
 		})
 	}
 }

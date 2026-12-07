@@ -2,6 +2,7 @@ package handlers
 
 import (
 	"encoding/json"
+	"io"
 	"net/http"
 	"strconv"
 	"strings"
@@ -24,13 +25,14 @@ type profileResponse struct {
 }
 
 type updateProfileRequest struct {
-	FullName  string `json:"full_name"`
-	Bio       string `json:"bio"`
-	AvatarURL string `json:"avatar_url"`
+	FullName string `json:"full_name"`
+	Bio      string `json:"bio"`
 }
 
 func GetProfile(db *pgxpool.Pool) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Cache-Control", "no-store")
+
 		user, ok := middleware.UserFromContext(r.Context())
 		if !ok {
 			writeError(w, http.StatusUnauthorized, "Unauthorized")
@@ -86,32 +88,14 @@ func UpdateProfile(db *pgxpool.Pool) http.HandlerFunc {
 			return
 		}
 
-		var req updateProfileRequest
-
-		decoder := json.NewDecoder(r.Body)
-		decoder.DisallowUnknownFields()
-
-		if err := decoder.Decode(&req); err != nil {
+		req, err := decodeProfileUpdate(r.Body)
+		if err != nil {
 			writeError(w, http.StatusBadRequest, "Invalid request")
 			return
 		}
 
-		req.FullName = strings.TrimSpace(req.FullName)
-		req.Bio = strings.TrimSpace(req.Bio)
-		req.AvatarURL = strings.TrimSpace(req.AvatarURL)
-
-		if utf8.RuneCountInString(req.FullName) < 2 || utf8.RuneCountInString(req.FullName) > 100 {
-			writeError(w, http.StatusBadRequest, "Full name must be 2-100 characters")
-			return
-		}
-
-		if utf8.RuneCountInString(req.Bio) > 500 {
-			writeError(w, http.StatusBadRequest, "Bio cannot exceed 500 characters")
-			return
-		}
-
-		if len(req.AvatarURL) > 2048 {
-			writeError(w, http.StatusBadRequest, "Avatar URL is too long")
+		if message := validateProfileUpdate(&req); message != "" {
+			writeError(w, http.StatusBadRequest, message)
 			return
 		}
 
@@ -121,14 +105,13 @@ func UpdateProfile(db *pgxpool.Pool) http.HandlerFunc {
             UPDATE users
             SET full_name = $1,
                 bio = $2,
-                avatar_url = $3,
                 updated_at = NOW()
-            WHERE id = $4
+            WHERE id = $3
             RETURNING id, full_name, username, email,
                       COALESCE(bio, ''),
                       COALESCE(avatar_url, ''),
                       role, is_verified
-        `, req.FullName, req.Bio, req.AvatarURL, userID).Scan(
+        `, req.FullName, req.Bio, userID).Scan(
 			&profile.ID,
 			&profile.FullName,
 			&profile.Username,
@@ -146,4 +129,27 @@ func UpdateProfile(db *pgxpool.Pool) http.HandlerFunc {
 
 		writeJSON(w, http.StatusOK, profile)
 	}
+}
+
+func decodeProfileUpdate(body io.Reader) (updateProfileRequest, error) {
+	var req updateProfileRequest
+	decoder := json.NewDecoder(body)
+	decoder.DisallowUnknownFields()
+	if err := decoder.Decode(&req); err != nil {
+		return updateProfileRequest{}, err
+	}
+	return req, nil
+}
+
+func validateProfileUpdate(req *updateProfileRequest) string {
+	req.FullName = strings.TrimSpace(req.FullName)
+	req.Bio = strings.TrimSpace(req.Bio)
+
+	if utf8.RuneCountInString(req.FullName) < 2 || utf8.RuneCountInString(req.FullName) > 100 {
+		return "Full name must be 2-100 characters"
+	}
+	if utf8.RuneCountInString(req.Bio) > 500 {
+		return "Bio cannot exceed 500 characters"
+	}
+	return ""
 }

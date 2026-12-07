@@ -1,15 +1,28 @@
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { api } from "../lib/api";
+import {
+    countPostContentCharacters,
+    limitPostContent,
+    MAX_POST_CONTENT_CODE_UNITS,
+    MAX_POST_CONTENT_LENGTH,
+} from "../lib/postContent";
 
-export default function Profile({ onLogout }) {
+const MAX_PROFILE_PHOTO_SIZE = 5 * 1024 * 1024;
+const PROFILE_PHOTO_TYPES = ["image/jpeg", "image/png", "image/webp"];
+
+export default function Profile({ onLogout, onProfileUpdated }) {
     const [profile, setProfile] = useState(null);
     const [posts, setPosts] = useState([]);
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState("");
     const [editing, setEditing] = useState(false);
     const [saving, setSaving] = useState(false);
-        const [editingPostId, setEditingPostId] = useState(null);
+    const [avatarSaving, setAvatarSaving] = useState(false);
+    const [avatarError, setAvatarError] = useState("");
+    const [selectedAvatar, setSelectedAvatar] = useState(null);
+    const selectedAvatarRef = useRef(null);
+    const [editingPostId, setEditingPostId] = useState(null);
     const [postForm, setPostForm] = useState({
         title: "",
         content: "",
@@ -19,8 +32,13 @@ export default function Profile({ onLogout }) {
     const [form, setForm] = useState({
         full_name: "",
         bio: "",
-        avatar_url: "",
     });
+
+    useEffect(() => () => {
+        if (selectedAvatarRef.current) {
+            URL.revokeObjectURL(selectedAvatarRef.current.previewUrl);
+        }
+    }, []);
 
     useEffect(() => {
         async function loadProfile() {
@@ -38,7 +56,6 @@ export default function Profile({ onLogout }) {
                 setForm({
                     full_name: profileData.full_name || "",
                     bio: profileData.bio || "",
-                    avatar_url: profileData.avatar_url || "",
                 });
             } catch (err) {
                 setError(err.message || "Could not load profile.");
@@ -57,11 +74,13 @@ export default function Profile({ onLogout }) {
             setSaving(true);
             setError("");
 
-            await api.updateMyProfile(form);
-
-            const updatedProfile = await api.getMyProfile();
-
+            const updatedProfile = await api.updateMyProfile(form);
             setProfile(updatedProfile);
+            setForm({
+                full_name: updatedProfile.full_name || "",
+                bio: updatedProfile.bio || "",
+            });
+            onProfileUpdated?.(updatedProfile);
             setEditing(false);
         } catch (err) {
             setError(err.message || "Could not update profile.");
@@ -69,6 +88,90 @@ export default function Profile({ onLogout }) {
             setSaving(false);
         }
     }
+
+    function clearSelectedAvatar() {
+        if (selectedAvatarRef.current) {
+            URL.revokeObjectURL(selectedAvatarRef.current.previewUrl);
+            selectedAvatarRef.current = null;
+        }
+        setSelectedAvatar(null);
+    }
+
+    function handleAvatarSelection(event) {
+        const file = event.target.files?.[0];
+        event.target.value = "";
+        if (!file) return;
+
+        if (!PROFILE_PHOTO_TYPES.includes(file.type)) {
+            setAvatarError("Choose a JPEG, PNG, or WebP image.");
+            return;
+        }
+        if (file.size <= 0 || file.size > MAX_PROFILE_PHOTO_SIZE) {
+            setAvatarError("Profile photos must be no larger than 5 MiB.");
+            return;
+        }
+
+        clearSelectedAvatar();
+        const nextAvatar = { file, previewUrl: URL.createObjectURL(file) };
+        selectedAvatarRef.current = nextAvatar;
+        setSelectedAvatar(nextAvatar);
+        setAvatarError("");
+    }
+
+    async function handleAvatarUpload() {
+        if (!selectedAvatar) return;
+
+        try {
+            setAvatarSaving(true);
+            setAvatarError("");
+            const updatedProfile = await api.uploadMyProfileAvatar(selectedAvatar.file);
+            setProfile(updatedProfile);
+            setForm({
+                full_name: updatedProfile.full_name || "",
+                bio: updatedProfile.bio || "",
+            });
+            onProfileUpdated?.(updatedProfile);
+            clearSelectedAvatar();
+        } catch (err) {
+            setAvatarError(err.message || "Could not upload profile photo.");
+        } finally {
+            setAvatarSaving(false);
+        }
+    }
+
+    async function handleAvatarRemoval() {
+        if (!profile?.avatar_url || !window.confirm("Remove your profile photo?")) {
+            return;
+        }
+
+        try {
+            setAvatarSaving(true);
+            setAvatarError("");
+            const updatedProfile = await api.removeMyProfileAvatar();
+            setProfile(updatedProfile);
+            setForm({
+                full_name: updatedProfile.full_name || "",
+                bio: updatedProfile.bio || "",
+            });
+            onProfileUpdated?.(updatedProfile);
+        } catch (err) {
+            setAvatarError(err.message || "Could not remove profile photo.");
+        } finally {
+            setAvatarSaving(false);
+        }
+    }
+
+    function cancelProfileEditing() {
+        setEditing(false);
+        setError("");
+        setAvatarError("");
+        clearSelectedAvatar();
+        setForm({
+            full_name: profile?.full_name || "",
+            bio: profile?.bio || "",
+        });
+    }
+
     async function reloadMyPosts() {
     const data = await api.getMyPosts();
     setPosts(data.posts || []);
@@ -157,7 +260,9 @@ async function handlePostStatus(postId, status) {
 
             <section className="profile-card">
                 <div className="profile-avatar-large">
-                    {profile?.avatar_url ? (
+                    {selectedAvatar ? (
+                        <img src={selectedAvatar.previewUrl} alt="Selected profile preview" />
+                    ) : profile?.avatar_url ? (
                         <img src={profile.avatar_url} alt={profile.full_name} />
                     ) : (
                         (profile?.full_name || "S").charAt(0).toUpperCase()
@@ -179,51 +284,105 @@ async function handlePostStatus(postId, status) {
 
                         <button
                             className="edit-profile-button"
-                            onClick={() => setEditing(true)}
+                            onClick={() => {
+                                setForm({
+                                    full_name: profile?.full_name || "",
+                                    bio: profile?.bio || "",
+                                });
+                                setEditing(true);
+                            }}
                         >
                             Edit Profile
                         </button>
                     </>
                 ) : (
-                    <form className="profile-edit-form" onSubmit={handleUpdate}>
-                        <label>Full Name</label>
-                        <input
-                            value={form.full_name}
-                            onChange={(e) =>
-                                setForm({ ...form, full_name: e.target.value })
-                            }
-                            required
-                        />
+                    <div className="profile-edit-area">
+                        <form className="profile-edit-form" onSubmit={handleUpdate}>
+                            <label htmlFor="profile-full-name">Full Name</label>
+                            <input
+                                id="profile-full-name"
+                                value={form.full_name}
+                                onChange={(e) =>
+                                    setForm({ ...form, full_name: e.target.value })
+                                }
+                                minLength={2}
+                                maxLength={100}
+                                required
+                                disabled={saving || avatarSaving}
+                            />
 
-                        <label>Bio</label>
-                        <textarea
-                            value={form.bio}
-                            onChange={(e) =>
-                                setForm({ ...form, bio: e.target.value })
-                            }
-                            maxLength={500}
-                        />
+                            <label htmlFor="profile-bio">Bio</label>
+                            <textarea
+                                id="profile-bio"
+                                value={form.bio}
+                                onChange={(e) =>
+                                    setForm({ ...form, bio: e.target.value })
+                                }
+                                maxLength={500}
+                                disabled={saving || avatarSaving}
+                            />
 
-                        <label>Avatar URL</label>
-                        <input
-                            value={form.avatar_url}
-                            onChange={(e) =>
-                                setForm({ ...form, avatar_url: e.target.value })
-                            }
-                            placeholder="https://example.com/photo.jpg"
-                        />
+                            <button type="submit" disabled={saving || avatarSaving}>
+                                {saving ? "Saving..." : "Save Changes"}
+                            </button>
+                            <button
+                                type="button"
+                                onClick={cancelProfileEditing}
+                                disabled={saving || avatarSaving}
+                            >
+                                Cancel
+                            </button>
+                        </form>
 
-                        <button type="submit" disabled={saving}>
-                            {saving ? "Saving..." : "Save Changes"}
-                        </button>
-
-                        <button
-                            type="button"
-                            onClick={() => setEditing(false)}
-                        >
-                            Cancel
-                        </button>
-                    </form>
+                        <div className="profile-photo-editor">
+                            <h3>Profile Photo</h3>
+                            <label htmlFor="profile-photo-input">Choose an image</label>
+                            <input
+                                id="profile-photo-input"
+                                type="file"
+                                accept="image/jpeg,image/png,image/webp"
+                                onChange={handleAvatarSelection}
+                                disabled={saving || avatarSaving}
+                            />
+                            <p>JPEG, PNG, or WebP; maximum 5 MiB.</p>
+                            {avatarError && (
+                                <p className="profile-error" role="alert">{avatarError}</p>
+                            )}
+                            <div className="profile-photo-actions">
+                                {selectedAvatar && (
+                                    <>
+                                        <button
+                                            type="button"
+                                            onClick={handleAvatarUpload}
+                                            disabled={saving || avatarSaving}
+                                        >
+                                            {avatarSaving ? "Uploading..." : "Save Photo"}
+                                        </button>
+                                        <button
+                                            type="button"
+                                            onClick={() => {
+                                                clearSelectedAvatar();
+                                                setAvatarError("");
+                                            }}
+                                            disabled={saving || avatarSaving}
+                                        >
+                                            Cancel Photo
+                                        </button>
+                                    </>
+                                )}
+                                {profile?.avatar_url && !selectedAvatar && (
+                                    <button
+                                        type="button"
+                                        className="profile-photo-remove"
+                                        onClick={handleAvatarRemoval}
+                                        disabled={saving || avatarSaving}
+                                    >
+                                        {avatarSaving ? "Removing..." : "Remove Photo"}
+                                    </button>
+                                )}
+                            </div>
+                        </div>
+                    </div>
                 )}
             </section>
 
@@ -252,15 +411,19 @@ async function handlePostStatus(postId, status) {
 
                             <textarea
                                 value={postForm.content}
-                                onChange={(e) =>
-                                    setPostForm({
-                                        ...postForm,
-                                        content: e.target.value,
-                                    })
-                                }
+                                onChange={(e) => setPostForm((current) => ({
+                                    ...current,
+                                    content: limitPostContent(e.target.value),
+                                }))}
+                                maxLength={MAX_POST_CONTENT_CODE_UNITS}
+                                aria-label="Post content"
+                                aria-describedby={`profile-post-content-limit-${post.id}`}
                                 rows={4}
                                 placeholder="Post content"
                             />
+                            <p id={`profile-post-content-limit-${post.id}`} className="form-help">
+                                {countPostContentCharacters(postForm.content)} / {MAX_POST_CONTENT_LENGTH.toLocaleString()} characters
+                            </p>
 
                             <div className="post-management-actions">
                                 <button

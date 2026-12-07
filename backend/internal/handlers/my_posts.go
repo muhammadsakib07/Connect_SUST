@@ -2,7 +2,6 @@ package handlers
 
 import (
 	"net/http"
-	"strconv"
 
 	"project250/backend/internal/middleware"
 
@@ -17,25 +16,10 @@ func GetMyPosts(db *pgxpool.Pool) http.HandlerFunc {
 			return
 		}
 
-		limit := 20
-		offset := 0
-
-		if value := r.URL.Query().Get("limit"); value != "" {
-			parsed, err := strconv.Atoi(value)
-			if err != nil || parsed < 1 || parsed > 50 {
-				writeError(w, http.StatusBadRequest, "Limit must be between 1 and 50")
-				return
-			}
-			limit = parsed
-		}
-
-		if value := r.URL.Query().Get("offset"); value != "" {
-			parsed, err := strconv.Atoi(value)
-			if err != nil || parsed < 0 {
-				writeError(w, http.StatusBadRequest, "Offset must be zero or greater")
-				return
-			}
-			offset = parsed
+		limit, offset, err := parsePagination(r)
+		if err != nil {
+			writeError(w, http.StatusBadRequest, err.Error())
+			return
 		}
 
 		rows, err := db.Query(r.Context(), `
@@ -50,11 +34,16 @@ func GetMyPosts(db *pgxpool.Pool) http.HandlerFunc {
 				COALESCE(p.contact_phone, ''),
 				p.status,
 				p.created_at::text,
-				c.name,
+				COALESCE(c.name, ''),
 				u.id,
 				u.full_name,
 				u.username,
-				COALESCE(u.avatar_url, '')
+				COALESCE(u.avatar_url, ''),
+				COALESCE(
+					(SELECT json_agg(json_build_object('id', pi.id, 'image_url', pi.image_url) ORDER BY pi.id)
+					 FROM post_images pi WHERE pi.post_id = p.id),
+					'[]'::json
+				)
 			FROM posts p
 			JOIN users u ON u.id = p.user_id
 			LEFT JOIN categories c ON c.id = p.category_id
@@ -72,24 +61,7 @@ func GetMyPosts(db *pgxpool.Pool) http.HandlerFunc {
 		posts := make([]feedPost, 0)
 
 		for rows.Next() {
-			var post feedPost
-
-			err := rows.Scan(
-				&post.ID,
-				&post.Title,
-				&post.Content,
-				&post.PostType,
-				&post.Price,
-				&post.Location,
-				&post.ContactPhone,
-				&post.Status,
-				&post.CreatedAt,
-				&post.CategoryName,
-				&post.Author.ID,
-				&post.Author.FullName,
-				&post.Author.Username,
-				&post.Author.AvatarURL,
-			)
+			post, err := scanFeedPost(rows)
 
 			if err != nil {
 				writeError(w, http.StatusInternalServerError, "Could not read your posts")

@@ -10,8 +10,10 @@ import (
 	"syscall"
 	"time"
 
+	"project250/backend/internal/cloudinary"
 	"project250/backend/internal/config"
 	"project250/backend/internal/database"
+	"project250/backend/internal/images"
 	"project250/backend/internal/routes"
 )
 
@@ -20,6 +22,19 @@ func main() {
 
 	if len(cfg.JWTSecret) < 32 {
 		log.Fatal("JWT_SECRET must be at least 32 characters")
+	}
+
+	cloudinaryStorage, err := cloudinary.New(
+		cfg.CloudinaryCloudName,
+		cfg.CloudinaryAPIKey,
+		cfg.CloudinaryAPISecret,
+	)
+	if err != nil {
+		log.Fatalf("Cloudinary configuration is invalid: %v", err)
+	}
+	var imageStorage images.Storage
+	if cloudinaryStorage != nil {
+		imageStorage = cloudinaryStorage
 	}
 
 	db, err := database.Connect(cfg.DatabaseURL)

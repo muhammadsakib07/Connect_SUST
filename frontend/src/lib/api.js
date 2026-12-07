@@ -133,14 +133,16 @@ export const api = {
     }),
 
   // Search and filtering
-  searchPosts: (query) =>
-    request(`/posts/search?q=${encodeURIComponent(query)}`),
+  searchPosts: (query, limit = 20, offset = 0) =>
+    request(
+      `/posts/search?q=${encodeURIComponent(query)}&limit=${limit}&offset=${offset}`
+    ),
 
   filterPosts: (type) =>
     request(`/posts/filter?type=${encodeURIComponent(type)}`),
 
-  getCategoryPosts: (categoryId) =>
-    request(`/categories/${categoryId}/posts`),
+  getCategoryPosts: (categoryId, limit = 20, offset = 0) =>
+    request(`/categories/${categoryId}/posts?limit=${limit}&offset=${offset}`),
 
   // Comments
   getComments: (postId) =>

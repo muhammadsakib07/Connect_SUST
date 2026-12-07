@@ -3,27 +3,77 @@ import { useEffect, useState } from "react";
 import { api } from "../lib/api";
 
 export default function Comments({ postId, currentUser, onLoginRequired }) {
-    const [comments, setComments] = useState([]);
+    const [commentsState, setCommentsState] = useState(() => ({
+        postId,
+        comments: [],
+        loading: true,
+        error: "",
+    }));
     const [content, setContent] = useState("");
-    const [loading, setLoading] = useState(true);
     const [submitting, setSubmitting] = useState(false);
-    const [error, setError] = useState("");
+    const currentCommentsState =
+        commentsState.postId === postId
+            ? commentsState
+            : { postId, comments: [], loading: true, error: "" };
+    const { comments, loading, error } = currentCommentsState;
 
     async function loadComments() {
+        setCommentsState((current) => ({
+            postId,
+            comments: current.postId === postId ? current.comments : [],
+            loading: true,
+            error: "",
+        }));
+
         try {
-            setLoading(true);
             const data = await api.getComments(postId);
-            setComments(data.comments || []);
-            setError("");
+            setCommentsState({
+                postId,
+                comments: data.comments || [],
+                loading: false,
+                error: "",
+            });
         } catch (err) {
-            setError(err.message || "Could not load comments.");
-        } finally {
-            setLoading(false);
+            setCommentsState((current) => ({
+                postId,
+                comments: current.postId === postId ? current.comments : [],
+                loading: false,
+                error: err.message || "Could not load comments.",
+            }));
         }
     }
 
     useEffect(() => {
-        loadComments();
+        let active = true;
+
+        async function fetchComments() {
+            try {
+                const data = await api.getComments(postId);
+                if (active) {
+                    setCommentsState({
+                        postId,
+                        comments: data.comments || [],
+                        loading: false,
+                        error: "",
+                    });
+                }
+            } catch (err) {
+                if (active) {
+                    setCommentsState({
+                        postId,
+                        comments: [],
+                        loading: false,
+                        error: err.message || "Could not load comments.",
+                    });
+                }
+            }
+        }
+
+        void fetchComments();
+
+        return () => {
+            active = false;
+        };
     }, [postId]);
 
     async function handleSubmit(e) {
@@ -39,13 +89,17 @@ export default function Comments({ postId, currentUser, onLoginRequired }) {
 
         try {
             setSubmitting(true);
-            setError("");
 
             await api.createComment(postId, trimmedContent);
             setContent("");
             await loadComments();
         } catch (err) {
-            setError(err.message || "Could not submit comment.");
+            setCommentsState((current) => ({
+                postId,
+                comments: current.postId === postId ? current.comments : [],
+                loading: current.postId === postId ? current.loading : false,
+                error: err.message || "Could not submit comment.",
+            }));
         } finally {
             setSubmitting(false);
         }
